@@ -31,8 +31,14 @@ import argparse
 import json
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
+
+try:
+    from zoneinfo import ZoneInfo
+    TEHRAN = ZoneInfo("Asia/Tehran")
+except Exception:  # noqa: BLE001 - fallback to local time
+    TEHRAN = None
 
 import requests
 
@@ -143,9 +149,17 @@ def post_now(token: str, text: str, chat_id: str, topic_id: int) -> int:
     return 0
 
 
-def check_schedule(token: str, dry_run: bool = False) -> int:
-    """Send every enabled schedule entry that is due today and not yet sent."""
-    now = datetime.now()
+def check_schedule(token: str, dry_run: bool = False, window_minutes=None) -> int:
+    """Send every enabled schedule entry that is due today and not yet sent.
+
+    Times in schedule.json are Tehran time.
+    window_minutes: only post if now is within this many minutes after
+    the entry time. This stops duplicates on GitHub Actions, where the
+    runner is fresh every time and sent.json does not persist.
+    With window_minutes=None (local cron), the old behaviour is kept:
+    anything due today and not yet sent in sent.json is posted.
+    """
+    now = datetime.now(TEHRAN) if TEHRAN is not None else datetime.now()
     today = now.strftime("%Y-%m-%d")
     now_hm = now.strftime("%H:%M")
     schedule = load_schedule()
@@ -160,7 +174,20 @@ def check_schedule(token: str, dry_run: bool = False) -> int:
         entry_time = entry.get("time", "10:00")
         if entry_date and entry_date != today:
             continue
-        if entry_time > now_hm:
+        # Parse entry time today, in Tehran time.
+        try:
+            hh, mm = entry_time.split(":")
+            entry_dt = now.replace(hour=int(hh), minute=int(mm), second=0, microsecond=0)
+        except ValueError:
+            print(f"[{entry_id}] ساعت اشتباه است: {entry_time}", file=sys.stderr)
+            continue
+        if entry_dt > now:
+            continue
+        if window_minutes is not None:
+            diff_min = (now - entry_dt).total_seconds() / 60
+            if diff_min >= window_minutes:
+                continue  # missed the window, do not post late / twice
+        elif entry_time > now_hm:
             continue
         if sent.get(entry_id) == today:
             continue  # already sent today, do not duplicate
@@ -229,6 +256,9 @@ def main() -> int:
                         help="With --check-schedule, only show what would be sent.")
     parser.add_argument("--list-schedule", action="store_true",
                         help="List schedule.json entries.")
+    parser.add_argument("--window-minutes", type=int, default=None,
+                        help="With --check-schedule, only post entries whose time "
+                             "is within this many minutes ago. Use 15 on GitHub Actions.")
     args = parser.parse_args()
 
     if args.list_schedule:
@@ -237,7 +267,8 @@ def main() -> int:
     token = get_token()
 
     if args.check_schedule:
-        return check_schedule(token, dry_run=args.dry_run)
+        return check_schedule(token, dry_run=args.dry_run,
+                              window_minutes=args.window_minutes)
 
     # Default and --post-now: send one post now.
     if args.file:
