@@ -1,0 +1,26 @@
+name: Post Muse content to topic 2
+
+# هر روز ساعت ۱۵:۰۰ تهران = ۱۱:۳۰ UTC
+# GitHub Actions با UTC کار می‌کند.
+# برای فعال کردن، این فایل را نگه دار.
+# اگر نمی‌خواهی فعلاً در تاپیک ۲ پست بگذاری، این workflow را
+# در GitHub روی Disable بگذار.
+on:
+  schedule:
+    - cron: '30 11 * * *'
+  workflow_dispatch:
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Post to topic 2
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: python bot.py --post-now --topic 2 --file muse_posts/quantum.txt
