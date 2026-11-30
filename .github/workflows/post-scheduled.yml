@@ -1,0 +1,28 @@
+name: Post scheduled topics
+
+# یک workflow برای همه تاپیک‌ها — حتی ۵۰ تا.
+# هر ۱۵ دقیقه اجرا می‌شود و bot.py --check-schedule را می‌زند.
+# bot.py خودش از روی schedule.json می‌فهمد کدام تاپیک، کدام ساعت
+# سررسید شده است و فقط همان را می‌فرستد.
+# ساعت‌ها در schedule.json به وقت تهران است.
+# برای تاپیک جدید، فقط یک ورودی به schedule.json اضافه کن —
+# هیچ workflow جدیدی لازم نیست.
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Post due topics from schedule.json
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: python bot.py --check-schedule --window-minutes 15
